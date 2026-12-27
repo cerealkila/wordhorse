@@ -53,11 +53,13 @@ code{display:block;padding:12px 14px;border-radius:16px;background:rgba(255,255,
 <main>
 <div class="logo"><div class="glass"><svg role="img" aria-label="WordHorse" width="38" height="38" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 88C22 58 30 30 56 24L60 11L68 26C76 34 82 44 88 54C91 60 87 67 80 66C74 65 70 60 62 60C54 60 52 72 54 88"/><path d="M38 88C36 66 40 50 52 40"/></svg></div></div>
 <h1>WordHorse test</h1>
-<p class="intro">Checks that the AI, dictionary and reminder work on this iPhone. Version 3.</p>
+<p class="intro">Checks that the AI, dictionary and reminder work on this iPhone. Version 4.</p>
 
 <section class="glass">
 <h2>1. Add your keys</h2>
 <p>They're saved only on this phone.</p>
+<label for="qk">Groq key</label>
+<input id="qk" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste it here">
 <label for="gk">Google key</label>
 <input id="gk" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste it here">
 <label for="mk">Merriam-Webster Learner's key</label>
@@ -99,7 +101,7 @@ code{display:block;padding:12px 14px;border-radius:16px;background:rgba(255,255,
 (function(){
 'use strict';
 var $=function(id){return document.getElementById(id)};
-var MODELS=[['gemini-helium','Helium'],['gemini-4-hydrogen','Hydrogen'],['gemini-3.8-flash','3.8 Flash']];
+var MODELS=[['openai/gpt-oss-120b','Groq','groq'],['gemini-helium','Helium'],['gemini-4-hydrogen','Hydrogen']];
 var WORDS=['ephemeral','bank','set','laconic','sanction','petrichor','cleave','mitigate'];
 var DOMAINS='literary, technical, casual, academic, journalistic, philosophical, business, legal, historical, scientific, rhetorical, psychological, architectural, medical, artistic, economic, culinary, maritime, astronomical, poetic';
 var log={checks:{},words:{}};
@@ -107,11 +109,11 @@ function get(k){try{return localStorage.getItem(k)||''}catch(e){return ''}}
 function put(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}
 try{var old=JSON.parse(get('wht_log'));if(old&&old.checks&&old.words)log=old}catch(e){}
 function keep(){put('wht_log',JSON.stringify(log))}
-var gkey=get('wht_g'),mkey=get('wht_m');
-$('gk').value=gkey;$('mk').value=mkey;
-function readKeys(){gkey=$('gk').value.trim();mkey=$('mk').value.trim();return put('wht_g',gkey)&&put('wht_m',mkey)}
+var gkey=get('wht_g'),mkey=get('wht_m'),qkey=get('wht_q');
+$('gk').value=gkey;$('mk').value=mkey;$('qk').value=qkey;
+function readKeys(){gkey=$('gk').value.trim();mkey=$('mk').value.trim();qkey=$('qk').value.trim();return put('wht_q',qkey)&&put('wht_g',gkey)&&put('wht_m',mkey)}
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
-function hide(s){s=String(s);[gkey,mkey].forEach(function(k){if(k)s=s.split(k).join('[key]')});return s}
+function hide(s){s=String(s);[gkey,mkey,qkey].forEach(function(k){if(k)s=s.split(k).join('[key]')});return s}
 function fail(msg,code){var e=new Error(msg);e.code=code;return e}
 function request(url,opt,ms){
   var c=new AbortController(),t=setTimeout(function(){c.abort()},ms);
@@ -159,6 +161,41 @@ function gemini(model,prompt,tick,plain){
     throw o;
   }).finally(function(){clearTimeout(timer)});
 }
+function groq(model,prompt,tick){
+  if(!qkey)return Promise.reject(fail('No key added.','nokey'));
+  var c=new AbortController(),timer,text='',t0=Date.now(),bytes=0;
+  function wait(ms){clearTimeout(timer);timer=setTimeout(function(){c.abort()},ms)}
+  wait(30000);
+  return fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+qkey},body:JSON.stringify({model:model,messages:[{role:'user',content:prompt}],reasoning_effort:'medium',max_completion_tokens:6000,stream:true}),signal:c.signal}).then(function(r){
+    if(!r.ok)return r.text().then(function(b){
+      var d=null;try{d=JSON.parse(b)}catch(e){}
+      var m=d&&d.error&&d.error.message||'';
+      throw fail((r.status===401?'Groq didn\'t accept the key.':r.status===429?'Groq\'s free limit is used up for now.':r.status>=500?'Groq is busy.':'Groq returned an error.')+(m?' Details: '+hide(m).slice(0,260):''),r.status);
+    });
+    var rd=r.body.getReader(),dec=new TextDecoder(),buf='';
+    function pump(){return rd.read().then(function(x){
+      wait(30000);if(x.value)bytes+=x.value.length;
+      buf+=x.done?dec.decode()+'\n':dec.decode(x.value,{stream:true});
+      var lines=buf.split('\n');buf=lines.pop();
+      lines.forEach(function(l){
+        if(l.indexOf('data:')!==0)return;
+        var d;try{d=JSON.parse(l.slice(5))}catch(e){return}
+        if(d.error)throw fail('Groq stopped partway. Details: '+hide(d.error.message||'').slice(0,200),'stopped');
+        var k=d.choices&&d.choices[0]&&d.choices[0].delta;if(k&&k.content)text+=k.content;
+      });
+      if(tick)tick(text);
+      return x.done?null:pump();
+    })}
+    return pump().then(function(){if(!text)throw fail('The AI sent back an empty answer.','empty');return text});
+  }).catch(function(e){
+    var at=' (after '+Math.round((Date.now()-t0)/1000)+' seconds, '+bytes+' bytes received)',o=e;
+    if(e.name==='AbortError')o=fail('It took too long to answer.'+at,'timeout');
+    else if(e.name==='TypeError')o=fail((navigator.onLine===false?'This phone is offline.':'The connection dropped.')+at,'dropped');
+    if(!o.partial)o.partial=text;
+    throw o;
+  }).finally(function(){clearTimeout(timer)});
+}
+function ask(m,prompt,tick){return(m[2]==='groq'?groq:gemini)(m[0],prompt,tick)}
 function lookup(word){
   if(!mkey)return Promise.reject(fail('Add your Merriam-Webster key first.','nokey'));
   return request('https://www.dictionaryapi.com/api/v3/references/learners/json/'+encodeURIComponent(word)+'?key='+encodeURIComponent(mkey),null,20000).then(function(r){
@@ -200,17 +237,17 @@ function askExamples(word,defs,tick){
     if(pause)tick('Everything is busy. Trying again',0,true);
     return new Promise(function(ok){setTimeout(ok,pause)}).then(function(){
       tick(m[1],0);
-      return gemini(m[0],p,function(t){tick(m[1],(t.match(/"sentence"/g)||[]).length)});
+      return ask(m,p,function(t){tick(m[1],(t.match(/"sentence"/g)||[]).length)});
     }).then(function(t){
       var l;try{l=parse(t)}catch(e){e.partial=t;throw e}
       return{list:l,model:m[1],why:notes.join(' ')};
     }).catch(function(e){
       if(e.code==='all')throw e;
       notes.push(m[1]+': '+e.message);
-      if(e.code==='nokey'||e.code===401||navigator.onLine===false)throw e;
+      if(navigator.onLine===false)throw e;
       var got=salvage(e.partial);
       if(got.length>=8)return{list:got,model:m[1]+' (partial)',why:notes.join(' ')};
-      if([400,403,404,429].indexOf(e.code)>=0)used[m[0]]=true;
+      if(['nokey',400,401,403,404,429].indexOf(e.code)>=0)used[m[0]]=true;
       return next(i+1);
     });
   }
@@ -227,7 +264,7 @@ function showChecks(){
 $('save').onclick=function(){$('save').textContent=readKeys()?'Saved':'This phone blocked saving';setTimeout(function(){$('save').textContent='Save keys'},1800)};
 $('run').onclick=function(){
   readKeys();$('run').disabled=true;log.checks={};
-  var jobs=MODELS.map(function(m){return[m[1],function(){return gemini(m[0],'Reply with the single word: ready').then(function(){return''})}]});
+  var jobs=MODELS.map(function(m){return[m[1],function(){return ask(m,'Reply with the single word: ready').then(function(){return''})}]});
   jobs.push(['Merriam-Webster',function(){return lookup('ephemeral').then(function(d){return'“ephemeral”: '+d.defs[0].text})}]);
   jobs.forEach(function(j){log.checks[j[0]]={ok:null,note:''}});showChecks();
   Promise.all(jobs.map(function(j){var t=Date.now();
