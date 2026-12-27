@@ -53,7 +53,7 @@ code{display:block;padding:12px 14px;border-radius:16px;background:rgba(255,255,
 <main>
 <div class="logo"><div class="glass"><svg role="img" aria-label="WordHorse" width="38" height="38" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 88C22 58 30 30 56 24L60 11L68 26C76 34 82 44 88 54C91 60 87 67 80 66C74 65 70 60 62 60C54 60 52 72 54 88"/><path d="M38 88C36 66 40 50 52 40"/></svg></div></div>
 <h1>WordHorse test</h1>
-<p class="intro">Checks that the AI, dictionary and reminder work on this iPhone.</p>
+<p class="intro">Checks that the AI, dictionary and reminder work on this iPhone. Version 2.</p>
 
 <section class="glass">
 <h2>1. Add your keys</h2>
@@ -120,23 +120,42 @@ function request(url,opt,ms){
   .catch(function(e){throw e.name==='AbortError'?fail('It took too long to answer.','timeout'):fail(navigator.onLine===false?'This phone is offline.':'The phone couldn\'t connect, or the service blocked the request.','blocked')})
   .finally(function(){clearTimeout(t)});
 }
-function gemini(model,prompt,noThink){
+function gemini(model,prompt,tick,plain){
   if(!gkey)return Promise.reject(fail('Add your Google key first.','nokey'));
-  var body={contents:[{role:'user',parts:[{text:prompt}]}]};
-  if(!noThink)body.generationConfig={thinkingConfig:{thinkingLevel:'high'}};
-  return request('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':gkey},body:JSON.stringify(body)},150000).then(function(r){
-    var d=null;try{d=JSON.parse(r.body)}catch(e){}
-    if(!r.ok){
+  var body={contents:[{role:'user',parts:[{text:prompt}]}]},c=new AbortController(),timer,text='';
+  if(!plain)body.generationConfig={thinkingConfig:{thinkingLevel:'low',includeThoughts:true}};
+  function wait(ms){clearTimeout(timer);timer=setTimeout(function(){c.abort()},ms)}
+  wait(55000);
+  return fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':streamGenerateContent?alt=sse',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':gkey},body:JSON.stringify(body),signal:c.signal}).then(function(r){
+    if(!r.ok)return r.text().then(function(b){
+      var d=null;try{d=JSON.parse(b)}catch(e){}
+      if(Array.isArray(d))d=d[0];
       var m=d&&d.error&&d.error.message||'';
-      if(r.status===400&&!noThink&&/thinking/i.test(m))return gemini(model,prompt,true);
+      if(r.status===400&&!plain&&/think|thought/i.test(m))return gemini(model,prompt,tick,true);
       var say=r.status===429?'The free limit is used up for now.':r.status===404?'This AI isn\'t available with your key.':/api key|api_key/i.test(m)||r.status===401?'Google didn\'t accept the key.':r.status===403?'Google refused this request.':r.status>=500?'Google\'s AI is busy. Try again in a minute.':'Google returned an error.';
       throw fail(say+(m?' Details: '+hide(m).slice(0,260):''),r.status);
-    }
-    var c=d&&d.candidates&&d.candidates[0],parts=c&&c.content&&c.content.parts||[];
-    var text=parts.filter(function(p){return!p.thought&&p.text}).map(function(p){return p.text}).join('');
-    if(!text)throw fail('The AI sent back an empty answer.','empty');
-    return text;
-  });
+    });
+    var rd=r.body.getReader(),dec=new TextDecoder(),buf='';
+    function pump(){return rd.read().then(function(x){
+      wait(40000);
+      buf+=x.done?dec.decode()+'\n':dec.decode(x.value,{stream:true});
+      var lines=buf.split('\n');buf=lines.pop();
+      lines.forEach(function(l){
+        if(l.indexOf('data:')!==0)return;
+        var d;try{d=JSON.parse(l.slice(5))}catch(e){return}
+        if(d.error)throw fail('Google stopped partway. Details: '+hide(d.error.message||'').slice(0,200),d.error.code||'stopped');
+        var k=d.candidates&&d.candidates[0];
+        (k&&k.content&&k.content.parts||[]).forEach(function(p){if(p.text&&!p.thought)text+=p.text});
+      });
+      if(tick)tick(text);
+      return x.done?null:pump();
+    })}
+    return pump().then(function(){if(!text)throw fail('The AI sent back an empty answer.','empty');return text});
+  }).catch(function(e){
+    if(e.name==='AbortError')throw fail('It took too long to answer.','timeout');
+    if(e.name==='TypeError')throw fail(navigator.onLine===false?'This phone is offline.':'The connection dropped.','dropped');
+    throw e;
+  }).finally(function(){clearTimeout(timer)});
 }
 function lookup(word){
   if(!mkey)return Promise.reject(fail('Add your Merriam-Webster key first.','nokey'));
@@ -162,14 +181,15 @@ function parse(t){
   try{var d=JSON.parse(t.slice(a,b+1));if(Array.isArray(d.examples))return d.examples}catch(e){}
   throw fail('The AI\'s answer couldn\'t be read.','format');
 }
-function askExamples(word,defs){
+function askExamples(word,defs,tick){
   var p='You write example sentences for a vocabulary app.\nWord: "'+word+'"\nDictionary meanings:\n'+defs.map(function(d,i){return(i+1)+'. ('+d.pos+') '+d.text}).join('\n')+
   '\n\nWrite up to 20 examples, at most one for each of these contexts: '+DOMAINS+'.\nRules:\n- Use the word only in the dictionary meanings above. Cover the different meanings when there are several.\n- Each sentence must contain the word or a normal form of it, sound natural, and make the meaning clear.\n- Leave out any context where the word would sound forced. Fewer than 20 is fine.\n- Do not state real-world facts, quotes, names or statistics.\n- The explanation is one short, plain sentence about how the word works in that sentence.\n- Before answering, check every sentence against the dictionary meanings and remove any that do not match.\nAnswer with JSON only: {"examples":[{"context":"Literary","sentence":"...","explanation":"..."}]}';
-  var tried=[];
+  var notes=[];
   function next(i,last){
-    if(i>=MODELS.length)throw last;
-    return gemini(MODELS[i][0],p).then(function(t){return{list:parse(t),model:MODELS[i][1],why:last?last.message:''}}).catch(function(e){
-      if(['nokey','blocked'].indexOf(e.code)>=0||e.code===401)throw e;
+    if(i>=MODELS.length)throw fail(notes.join(' '),last.code);
+    return gemini(MODELS[i][0],p,function(t){tick(MODELS[i][1],(t.match(/"sentence"/g)||[]).length)}).then(function(t){return{list:parse(t),model:MODELS[i][1],why:last?last.message:''}}).catch(function(e){
+      notes.push(MODELS[i][1]+': '+e.message);
+      if(e.code==='nokey'||e.code===401||navigator.onLine===false)throw e;
       return next(i+1,e);
     });
   }
@@ -199,14 +219,15 @@ function tryWord(word){
   word=word.trim().replace(/\s+/g,' ');if(!word||busy)return;
   readKeys();setBusy(true);var out=$('out'),st=$('status'),t=Date.now();
   out.textContent='';st.textContent='Looking up the meaning…';
-  var rec={},entry;
+  var rec={},entry,lock=null;
+  if(navigator.wakeLock)navigator.wakeLock.request('screen').then(function(l){if(busy)lock=l;else l.release()},function(){});
   lookup(word).then(function(d){
     entry=d;log.words[word]=rec;rec.meanings=d.defs.length;
     out.append(el('div','serif word',word));
     if(d.ipa)out.append(el('p','','/'+d.ipa+'/'));
     d.defs.slice(0,6).forEach(function(x){out.append(el('p','',(x.pos?x.pos+': ':'')+x.text))});
     st.textContent='Writing the examples. This can take a minute…';
-    return askExamples(word,d.defs);
+    return askExamples(word,d.defs,function(m,n){st.textContent=n?m+' is writing: '+n+' so far…':m+' is thinking…'});
   }).then(function(r){
     var re=new RegExp('(^|[^\\p{L}])('+entry.stems.map(function(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}).join('|')+')(?![\\p{L}])','iu');
     var good=r.list.filter(function(x){return x&&typeof x.sentence==='string'&&re.test(x.sentence)}).slice(0,20);
@@ -218,7 +239,7 @@ function tryWord(word){
       b.onclick=function(){var i=rec.wrong.indexOf(x.sentence),on=i<0;if(on)rec.wrong.push(x.sentence);else rec.wrong.splice(i,1);d.classList.toggle('bad',on);b.setAttribute('aria-pressed',on);b.textContent=on?'Marked wrong. Undo':'Looks wrong';keep()};
       d.append(b);out.append(d);
     });
-  }).catch(function(e){log.words[word]=rec;rec.error=e.message;st.textContent=e.message}).then(function(){setBusy(false);keep()});
+  }).catch(function(e){log.words[word]=rec;rec.error=(entry?'Meaning found, examples failed. ':'Meaning failed. ')+e.message;st.textContent=e.message}).then(function(){setBusy(false);keep();if(lock)lock.release()});
 }
 $('form').onsubmit=function(e){e.preventDefault();$('w').blur();tryWord($('w').value)};
 WORDS.forEach(function(x){var b=el('button','quiet',x);b.onclick=function(){$('w').value=x;tryWord(x)};$('chips').append(b)});
