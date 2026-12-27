@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WordHorse</title>
+<meta name="description" content="A personal vocabulary app.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://www.dictionaryapi.com https://api.groq.com https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'none'">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="WordHorse">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header><button type="button" id="back" class="puck" data-act="back" aria-label="Back" hidden></button><div id="logo" class="puck"></div></header>
+<main id="view"></main>
+<div id="dock"><nav id="nav" aria-label="Main"></nav><button type="button" id="plus" data-act="plus" aria-label="Save a word for later"></button></div>
+<div id="toast" class="glass" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+<script src="view.js"></script>
+</body>
+</html>

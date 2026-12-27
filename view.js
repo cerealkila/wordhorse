@@ -142,4 +142,5 @@ document.addEventListener('input',function(ev){
 document.addEventListener('change',function(ev){if(ev.target.id==='file'&&ev.target.files[0])W.restore(ev.target.files[0])});
 $('back').innerHTML=ico(I.back,24);$('plus').innerHTML=ico('<path d="M12 5v14M5 12h14"/>',26);
 $('logo').innerHTML='<svg role="img" aria-label="WordHorse" width="32" height="32" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">'+MARK+'</svg>';
+W.start();
 })();

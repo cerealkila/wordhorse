@@ -314,12 +314,13 @@ function render(){dirty=false;window.WHRender()}
 function refresh(){var a=document.activeElement;if(a&&/INPUT|TEXTAREA/.test(a.tagName)&&a.type!=='file'){dirty=true;return}render()}
 WH.render=render;WH.refresh=refresh;
 document.addEventListener('focusout',function(){setTimeout(function(){if(dirty)refresh()},350)});
-load().then(function(){
+WH.start=function(){load().then(function(){
   render();
+  navigator.serviceWorker&&navigator.serviceWorker.ready.then(function(r){r.active&&r.active.postMessage('dict')});
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});
   setTimeout(prepare,2500);setInterval(prepare,5000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden){if(ui.day&&ui.day!==day())refresh();ui.day=day();hold=Math.min(hold,Date.now()+3000)}});
   window.addEventListener('online',function(){hold=0;fails=0;refresh()});window.addEventListener('offline',refresh);ui.day=day();
-}).catch(function(){$('view').innerHTML='<section class="panel glass"><h1>WordHorse could not open its storage</h1><p>Close the app fully and open it again. If this keeps happening, check that your phone has free space.</p></section>'});
+}).catch(function(){$('view').innerHTML='<section class="panel glass"><h1>WordHorse could not open its storage</h1><p>Close the app fully and open it again. If this keeps happening, check that your phone has free space.</p></section>'})};
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
 })();
