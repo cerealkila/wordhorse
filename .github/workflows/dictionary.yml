@@ -1,0 +1,19 @@
+name: Build dictionary
+on:
+  push:
+    paths: [".github/workflows/dictionary.yml", "build-dict.js"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          npm pack wordnet-db@3.1.14
+          mkdir /tmp/wn && tar xzf wordnet-db-3.1.14.tgz -C /tmp/wn && rm wordnet-db-3.1.14.tgz
+          node build-dict.js /tmp/wn/package/dict dict
+          git config user.name wordhorse
+          git config user.email wordhorse@users.noreply.github.com
+          git add dict
+          git diff --cached --quiet || (git commit -m "Add offline dictionary" && git push)
