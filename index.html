@@ -53,7 +53,7 @@ code{display:block;padding:12px 14px;border-radius:16px;background:rgba(255,255,
 <main>
 <div class="logo"><div class="glass"><svg role="img" aria-label="WordHorse" width="38" height="38" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 88C22 58 30 30 56 24L60 11L68 26C76 34 82 44 88 54C91 60 87 67 80 66C74 65 70 60 62 60C54 60 52 72 54 88"/><path d="M38 88C36 66 40 50 52 40"/></svg></div></div>
 <h1>WordHorse test</h1>
-<p class="intro">Checks that the AI, dictionary and reminder work on this iPhone. Version 2.</p>
+<p class="intro">Checks that the AI, dictionary and reminder work on this iPhone. Version 3.</p>
 
 <section class="glass">
 <h2>1. Add your keys</h2>
@@ -99,7 +99,7 @@ code{display:block;padding:12px 14px;border-radius:16px;background:rgba(255,255,
 (function(){
 'use strict';
 var $=function(id){return document.getElementById(id)};
-var MODELS=[['gemini-4-hydrogen','Main AI (Hydrogen)'],['gemini-helium','Backup AI (Helium)']];
+var MODELS=[['gemini-helium','Helium'],['gemini-4-hydrogen','Hydrogen'],['gemini-3.8-flash','3.8 Flash']];
 var WORDS=['ephemeral','bank','set','laconic','sanction','petrichor','cleave','mitigate'];
 var DOMAINS='literary, technical, casual, academic, journalistic, philosophical, business, legal, historical, scientific, rhetorical, psychological, architectural, medical, artistic, economic, culinary, maritime, astronomical, poetic';
 var log={checks:{},words:{}};
@@ -122,10 +122,10 @@ function request(url,opt,ms){
 }
 function gemini(model,prompt,tick,plain){
   if(!gkey)return Promise.reject(fail('Add your Google key first.','nokey'));
-  var body={contents:[{role:'user',parts:[{text:prompt}]}]},c=new AbortController(),timer,text='';
+  var body={contents:[{role:'user',parts:[{text:prompt}]}]},c=new AbortController(),timer,text='',t0=Date.now(),bytes=0;
   if(!plain)body.generationConfig={thinkingConfig:{thinkingLevel:'low',includeThoughts:true}};
   function wait(ms){clearTimeout(timer);timer=setTimeout(function(){c.abort()},ms)}
-  wait(55000);
+  wait(45000);
   return fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':streamGenerateContent?alt=sse',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':gkey},body:JSON.stringify(body),signal:c.signal}).then(function(r){
     if(!r.ok)return r.text().then(function(b){
       var d=null;try{d=JSON.parse(b)}catch(e){}
@@ -137,7 +137,7 @@ function gemini(model,prompt,tick,plain){
     });
     var rd=r.body.getReader(),dec=new TextDecoder(),buf='';
     function pump(){return rd.read().then(function(x){
-      wait(40000);
+      wait(40000);if(x.value)bytes+=x.value.length;
       buf+=x.done?dec.decode()+'\n':dec.decode(x.value,{stream:true});
       var lines=buf.split('\n');buf=lines.pop();
       lines.forEach(function(l){
@@ -152,9 +152,11 @@ function gemini(model,prompt,tick,plain){
     })}
     return pump().then(function(){if(!text)throw fail('The AI sent back an empty answer.','empty');return text});
   }).catch(function(e){
-    if(e.name==='AbortError')throw fail('It took too long to answer.','timeout');
-    if(e.name==='TypeError')throw fail(navigator.onLine===false?'This phone is offline.':'The connection dropped.','dropped');
-    throw e;
+    var at=' (after '+Math.round((Date.now()-t0)/1000)+' seconds, '+bytes+' bytes received'+(document.hidden?', app in background':'')+')',o=e;
+    if(e.name==='AbortError')o=fail('It took too long to answer.'+at,'timeout');
+    else if(e.name==='TypeError')o=fail((navigator.onLine===false?'This phone is offline.':'The connection dropped.')+at,'dropped');
+    if(!o.partial)o.partial=text;
+    throw o;
   }).finally(function(){clearTimeout(timer)});
 }
 function lookup(word){
@@ -181,19 +183,38 @@ function parse(t){
   try{var d=JSON.parse(t.slice(a,b+1));if(Array.isArray(d.examples))return d.examples}catch(e){}
   throw fail('The AI\'s answer couldn\'t be read.','format');
 }
+function salvage(t){
+  var out=[],m,re=/\{[^{}]*"sentence"[^{}]*\}/g;
+  while((m=re.exec(t||'')))try{out.push(JSON.parse(m[0]))}catch(e){}
+  return out;
+}
 function askExamples(word,defs,tick){
   var p='You write example sentences for a vocabulary app.\nWord: "'+word+'"\nDictionary meanings:\n'+defs.map(function(d,i){return(i+1)+'. ('+d.pos+') '+d.text}).join('\n')+
   '\n\nWrite up to 20 examples, at most one for each of these contexts: '+DOMAINS+'.\nRules:\n- Use the word only in the dictionary meanings above. Cover the different meanings when there are several.\n- Each sentence must contain the word or a normal form of it, sound natural, and make the meaning clear.\n- Leave out any context where the word would sound forced. Fewer than 20 is fine.\n- Do not state real-world facts, quotes, names or statistics.\n- The explanation is one short, plain sentence about how the word works in that sentence.\n- Before answering, check every sentence against the dictionary meanings and remove any that do not match.\nAnswer with JSON only: {"examples":[{"context":"Literary","sentence":"...","explanation":"..."}]}';
-  var notes=[];
-  function next(i,last){
-    if(i>=MODELS.length)throw fail(notes.join(' '),last.code);
-    return gemini(MODELS[i][0],p,function(t){tick(MODELS[i][1],(t.match(/"sentence"/g)||[]).length)}).then(function(t){return{list:parse(t),model:MODELS[i][1],why:last?last.message:''}}).catch(function(e){
-      notes.push(MODELS[i][1]+': '+e.message);
+  var notes=[],used={},plan=MODELS.concat(MODELS);
+  function next(i){
+    if(i>=plan.length)throw fail(notes.join(' '),'all');
+    var m=plan[i];
+    if(used[m[0]])return next(i+1);
+    var pause=i===MODELS.length?8000:0;
+    if(pause)tick('Everything is busy. Trying again',0,true);
+    return new Promise(function(ok){setTimeout(ok,pause)}).then(function(){
+      tick(m[1],0);
+      return gemini(m[0],p,function(t){tick(m[1],(t.match(/"sentence"/g)||[]).length)});
+    }).then(function(t){
+      var l;try{l=parse(t)}catch(e){e.partial=t;throw e}
+      return{list:l,model:m[1],why:notes.join(' ')};
+    }).catch(function(e){
+      if(e.code==='all')throw e;
+      notes.push(m[1]+': '+e.message);
       if(e.code==='nokey'||e.code===401||navigator.onLine===false)throw e;
-      return next(i+1,e);
+      var got=salvage(e.partial);
+      if(got.length>=8)return{list:got,model:m[1]+' (partial)',why:notes.join(' ')};
+      if([400,403,404,429].indexOf(e.code)>=0)used[m[0]]=true;
+      return next(i+1);
     });
   }
-  return next(0,null);
+  return next(0);
 }
 function showChecks(){
   var box=$('checks');box.textContent='';
@@ -227,7 +248,7 @@ function tryWord(word){
     if(d.ipa)out.append(el('p','','/'+d.ipa+'/'));
     d.defs.slice(0,6).forEach(function(x){out.append(el('p','',(x.pos?x.pos+': ':'')+x.text))});
     st.textContent='Writing the examples. This can take a minute…';
-    return askExamples(word,d.defs,function(m,n){st.textContent=n?m+' is writing: '+n+' so far…':m+' is thinking…'});
+    return askExamples(word,d.defs,function(m,n,raw){st.textContent=raw?m+'…':n?m+' is writing: '+n+' so far…':m+' is thinking…'});
   }).then(function(r){
     var re=new RegExp('(^|[^\\p{L}])('+entry.stems.map(function(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}).join('|')+')(?![\\p{L}])','iu');
     var good=r.list.filter(function(x){return x&&typeof x.sentence==='string'&&re.test(x.sentence)}).slice(0,20);
@@ -259,7 +280,7 @@ $('report').onclick=function(){
   L.push('');
   Object.keys(log.words).forEach(function(w){var r=log.words[w];
     L.push(w+': '+(r.error?'problem. '+r.error:r.examples+' examples, '+r.dropped+' dropped, '+r.seconds+' seconds, '+r.model+', '+r.wrong.length+' marked wrong'));
-    if(r.why)L.push('  main AI skipped: '+r.why);
+    if(r.why)L.push('  tried first: '+r.why);
     (r.wrong||[]).forEach(function(s){L.push('  wrong: '+s)})});
   copy(hide(L.join('\n')),$('report'),'Copy results');
 };
