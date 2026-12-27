@@ -155,7 +155,7 @@ async function groq(prompt){
   throw err('busy','limit');
 }
 async function newGroqModel(old){
-  try{var j=await(await get('https://api.groq.com/openai/v1/models',10000)).json()}catch(e){}
+  var j;
   try{
     var c=new AbortController(),r=await fetch('https://api.groq.com/openai/v1/models',{headers:{Authorization:'Bearer '+key('groq')},signal:c.signal});j=await r.json();
     var ids=(j.data||[]).map(function(x){return x.id}).filter(function(x){return x!==old&&!/whisper|guard|orpheus|tts|safeguard|-(?:2|7|8)b/i.test(x)});
@@ -200,7 +200,7 @@ async function examples(e,now){
 }
 function why(x){return x.wh==='nokey'?'Add your free AI key in Routine to get more examples.':x.status===401||S.prefs.badGroq&&S.prefs.badGoogle?'An AI key was not accepted. Replace it in Routine.':!online()?'You are offline. More examples will come when you are back online.':'The free AIs are busy or used up for now. This will be tried again by itself.'}
 async function fill(e,save){
-  if(busy[e.word]||e.done)return;busy[e.word]='Writing more examples\u2026';fg++;delete e.why;refresh();
+  if(busy[e.word]||e.done)return;if(!online()){e.why=why(err('','off'));refresh();return}busy[e.word]='Writing more examples\u2026';fg++;delete e.why;refresh();
   try{await examples(e,true)}catch(x){e.why=why(x)}
   delete busy[e.word];fg--;await save(e);refresh();
 }
@@ -210,8 +210,9 @@ var hold=0,fails=0,working=false;
 function used(){if(S.usage.date!==day())S.usage={date:day(),n:0};return S.usage.n}
 async function prepare(){
   if(working||fg||document.hidden||!online()||Date.now()<hold)return;working=true;
-  var hasAI=key('groq')||key('google'),did=false;
+  var hasAI=key('groq')||key('google'),did=false,wn=key('mw')&&!S.prefs.badMW&&S.stash.find(function(x){return x.source==='wn'&&!x.up&&!busy[x.word]});
   try{
+    if(wn){did=true;var u=await define(wn.word);if(u.source==='mw'&&u.word===wn.word)Object.assign(wn,u);wn.up=true;if(S.stash.indexOf(wn)>=0)await putWord(wn);throw 0}
     var e=hasAI&&used()<CAP&&S.stash.find(function(x){return!x.done&&!busy[x.word]}),c,w;
     if(e){did=true;await examples(e,false);delete e.why;S.usage.n++;if(S.stash.indexOf(e)>=0)await putWord(e)}
     else if(c=S.corral.find(function(x){return!x.entry&&!x.missing})){did=true;try{c.entry=newEntry(await define(c.word),c.note)}catch(x){if(x.wh==='missing')c.missing=true;else throw x}}
@@ -223,7 +224,7 @@ async function prepare(){
       else if(hasAI&&used()<CAP&&(a=w.find(function(x){return!S.disc[x].done&&!busy[x]}))){did=true;await examples(S.disc[a],false);S.usage.n++}
     }
     if(did){fails=0;hold=Date.now()+12000;kv('corral');kv('disc');kv('usage');refresh()}else hold=Date.now()+30000;
-  }catch(x){fails++;hold=Date.now()+Math.min(15,Math.pow(2,fails))*6e4;kv('corral')}
+  }catch(x){if(x===0){hold=Date.now()+3000;working=false;refresh();return}fails++;hold=Date.now()+Math.min(15,Math.pow(2,fails))*6e4;kv('corral')}
   working=false;
 }
 

@@ -67,7 +67,7 @@ var V={
       '<div id="list">'+rows(l)+'</div>'+(S.stash.length?'':'<p class="state">Every word you look up is saved here.</p>');
   },
   routine:function(){
-    var gate=W.IOS&&!W.APP,p=S.prefs,old=S.stash.length&&(p.backupN||0)<S.stash.length&&Date.now()-(p.backup||0)>30*864e5;
+    var gate=W.IOS&&!W.APP,p=S.prefs,old=S.stash.length&&(p.backupN||0)!==S.stash.length&&Date.now()-(p.backup||Date.parse(S.stash[S.stash.length-1].dateAdded)+21*864e5)>(p.backup?30:-14)*864e5;
     function keyRow(k,name,bad){var v=W.key(k);return'<div class="key"><div class="top"><strong>'+name+'</strong><span class="sub" id="t-'+k+'" role="status">'+(v?(bad?'Not accepted. Replace it.':'Saved, ends in '+esc(v.slice(-4))):'Not added')+'</span></div>'+(v?'<div class="two">'+b('test','Test','soft',k)+b('unkey',ui.arm==='k'+k?'Tap again':'Replace','soft',k)+'</div>':'<form data-form="k-'+k+'"><input type="text" name="username" autocomplete="username" value="WordHorse '+name+'" hidden><input class="keyIn" data-key="'+k+'" type="password" autocomplete="current-password" aria-label="'+name+' key" placeholder="Paste the key here"></form>')+'</div>'}
     return'<h1 class="title">Routine</h1>'+
       (old?'<section class="panel glass"><h2>Time for a backup</h2><p>You have new words since the last one.</p>'+b('backup','Back up now','solid')+'</section>':'')+
@@ -104,7 +104,7 @@ function appLink(){return'webapp://'+location.host+location.pathname.replace(/[^
 var A={
   tab:function(t){ui.tab=t;ui.word=ui.review=null;ui.msg=null;ui.arm=ui.open=ui.edit='';scrollTo(0,0);W.render()},
   back:function(){ui.word=ui.review=null;scrollTo(0,0);W.render()},
-  plus:function(){A.tab('corral');setTimeout(function(){var c=$('c');if(c)c.focus()},30)},
+  plus:function(){A.tab('corral');var c=$('c');if(c)c.focus()},
   say:W.say,more:function(w){ui.more[w]=!ui.more[w];W.render()},look:function(w){W.lookUp(w)},
   keep:function(w){ui.q='';catchIt(w,'');W.render()},
   fill:function(w){var e=W.find(w),d=S.disc[w];if(e)W.fill(e,W.putWord);else if(d)W.fill(d,function(){return W.kv('disc')})},
