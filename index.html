@@ -53,7 +53,7 @@ code{display:block;padding:12px 14px;border-radius:16px;background:rgba(255,255,
 <main>
 <div class="logo"><div class="glass"><svg role="img" aria-label="WordHorse" width="38" height="38" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 88C22 58 30 30 56 24L60 11L68 26C76 34 82 44 88 54C91 60 87 67 80 66C74 65 70 60 62 60C54 60 52 72 54 88"/><path d="M38 88C36 66 40 50 52 40"/></svg></div></div>
 <h1>WordHorse test</h1>
-<p class="intro">Checks that the AI, dictionary and reminder work on this iPhone. Version 6.</p>
+<p class="intro">Checks that the AI, dictionary and reminder work on this iPhone. Version 7.</p>
 
 <section class="glass">
 <h2>1. Add your keys</h2>
@@ -78,7 +78,7 @@ code{display:block;padding:12px 14px;border-radius:16px;background:rgba(255,255,
 <h2>3. Try some words</h2>
 <p>Read the meaning and examples. Tap “Looks wrong” on any that seem off. Each word uses one of your free AI requests for the day.</p>
 <form class="row" id="form"><input id="w" aria-label="Word to try" placeholder="Type a word" autocapitalize="off" autocomplete="off"><button id="go">Look up</button></form>
-<button class="wide" id="auto" style="margin-bottom:4px">Test 5 words for me</button>
+<button class="wide" id="auto" style="margin-bottom:4px">Test 8 hard words for me</button>
 <div class="chips" id="chips"></div>
 <p id="status" role="status"></p>
 <div id="out"></div>
@@ -315,10 +315,10 @@ function tryWord(word){
 }
 $('auto').onclick=function(){
   if(busy)return;
-  var list=['bank','cleave','sanction','laconic','set'],b=$('auto');
+  var list=['set','cleave','sanction','oversight','enervate','disinterested','nonplussed','fulsome'],b=$('auto');
   groqOnly=true;b.disabled=true;log.words={};
   list.reduce(function(p,w,i){return p.then(function(){
-    b.textContent='Word '+(i+1)+' of 5. Keep this open…';
+    b.textContent='Word '+(i+1)+' of 8. Keep this open…';
     return (i?new Promise(function(ok){setTimeout(ok,40000)}):Promise.resolve()).then(function(){return tryWord(w)});
   })},Promise.resolve()).then(function(){groqOnly=false;b.disabled=false;b.textContent='Finished. Tap Copy results below'});
 };
