@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-var VERSION='1.1',DAY=864e5,CAP=20,STEPS=[3,7,14,30];
+var VERSION='1.2',DAY=864e5,CAP=20,STEPS=[3,7,14,30];
 var SETTINGS='literary, technical, casual, academic, journalistic, philosophical, business, legal, historical, scientific, psychological, architectural, medical, artistic, economic, culinary, maritime, astronomical, poetic';
 var KEYS={groq:'wht_q',mw:'wht_m',google:'wht_g'};
 var S={stash:[],corral:[],dismissed:[],prefs:{level:'advanced',time:'08:00'},disc:{},batches:{},usage:{},today:{}};
