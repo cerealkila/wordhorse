@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-var VERSION='1.0',DAY=864e5,CAP=20,STEPS=[3,7,14,30];
+var VERSION='1.1',DAY=864e5,CAP=20,STEPS=[3,7,14,30];
 var SETTINGS='literary, technical, casual, academic, journalistic, philosophical, business, legal, historical, scientific, psychological, architectural, medical, artistic, economic, culinary, maritime, astronomical, poetic';
 var KEYS={groq:'wht_q',mw:'wht_m',google:'wht_g'};
 var S={stash:[],corral:[],dismissed:[],prefs:{level:'advanced',time:'08:00'},disc:{},batches:{},usage:{},today:{}};
@@ -57,7 +57,7 @@ function fromMW(d,q){
           var text='',real=[],notes=[];
           var vis=function(a){a.forEach(function(v){var c=clean(v.t);if(c)real.push(c)})};
           var dt=function(a){a.forEach(function(x){
-            if(x[0]==='text')text+=(text?'; ':'')+clean(x[1]);
+            if(x[0]==='text'){var c=clean(x[1]);if(c)text+=(text?'; ':'')+c}
             else if(x[0]==='vis')vis(x[1]);
             else if(x[0]==='uns')x[1].forEach(function(u){u.forEach(function(y){if(y[0]==='text')notes.push(clean(y[1]));else if(y[0]==='vis')vis(y[1])})});
             else if(x[0]==='snote')x[1].forEach(function(y){if(y[0]==='t')notes.push(clean(y[1]));else if(y[0]==='vis')vis(y[1])});
@@ -105,7 +105,7 @@ async function define(q){
   }
   var w=await fromWN(q);if(w)return w;
   if(!online())throw err('No connection.','offline');
-  if(!hints.length&&(key('groq')||key('google'))){
+  if(key('groq')||key('google')){
     var a=await ask('Is "'+q+'" an established English word or expression found in reputable dictionaries? If you are not certain, say it is not known. Never guess or invent a meaning.\nJSON only: {"known":true,"pos":"noun","meaning":"one plain sentence","ipa":""}',['groq','gemini'],function(x){var j=pj(x);if(typeof j.known!=='boolean')throw err('format');return j},true).catch(function(){return null});
     if(a&&a.value.known&&a.value.meaning)return{word:q,ipa:String(a.value.ipa||'').replace(/\//g,''),source:'ai',stems:[q],senses:[{pos:String(a.value.pos||''),phrase:'',labels:[],text:String(a.value.meaning),notes:[],real:[]}]};
   }
